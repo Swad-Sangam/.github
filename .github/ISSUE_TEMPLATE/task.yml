@@ -1,0 +1,29 @@
+name: Task
+description: One clear result, finished in 2 days or less
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: One sentence. What should be true when this is finished?
+      placeholder: "Owners can see the GST total on the daily report."
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Results anyone can check in the app. If you can't check it, rewrite it.
+      placeholder: |
+        - I open Reports, then Daily, and see a "GST total" line
+        - The total matches the GST on that day's bills
+        - It works in the Android app too
+    validations:
+      required: true
+  - type: input
+    id: deadline
+    attributes:
+      label: Deadline
+      placeholder: "Friday 9 October"
+    validations:
+      required: true
