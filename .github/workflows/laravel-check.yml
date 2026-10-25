@@ -1,0 +1,81 @@
+# SHARED LARAVEL CHECK, used by every Laravel (PHP) backend in Swad-Sangam.
+#
+# Each backend repo has one short file (.github/workflows/code-check.yml)
+# that points here. Improve the check once in this file and every repo gets it.
+#
+# What it does, every time a developer pushes code or opens a pull request:
+#   1. Downloads the code and installs PHP
+#   2. Installs packages (composer install). This also starts Laravel once,
+#      so it fails if the app can't even start.
+#   3. Checks every PHP file for errors that would crash the server
+#   4. Optional: runs the automatic tests
+#
+# Result: a green tick or red cross on every commit and pull request.
+
+name: Shared Laravel check
+
+on:
+  workflow_call:
+    inputs:
+      php-version:
+        description: "PHP version. 8.4 fits the current Firebase and Excel packages."
+        type: string
+        default: "8.4"
+      run-tests:
+        description: "Also run the automatic tests. Only once the tests are kept up to date."
+        type: boolean
+        default: false
+
+jobs:
+  check:
+    name: Install and check PHP
+    runs-on: ubuntu-latest # Linux is the cheapest option: free minutes count 1x
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Download the code
+        uses: actions/checkout@v6
+
+      - name: Install PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ inputs.php-version }}
+          extensions: mbstring, intl, gd, zip, bcmath, sodium, fileinfo, curl, dom, xml, pdo_mysql, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+
+      - name: Install packages (and start Laravel once)
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      # Marks each broken file directly in the pull request's "Files changed" tab.
+      - name: Check every PHP file for errors
+        run: |
+          failed=0
+          for dir in app bootstrap config database routes tests; do
+            [ -d "$dir" ] || continue
+            while IFS= read -r -d '' file; do
+              if ! out="$(php -l "$file" 2>&1)"; then
+                line="$(printf '%s\n' "$out" | sed -n 's/.* on line \([0-9]*\).*/\1/p' | head -1)"
+                msg="$(printf '%s\n' "$out" | grep -m1 -i 'error' | sed 's/^PHP //')"
+                echo "::error file=$file,line=${line:-1}::$msg"
+                failed=1
+              fi
+            done < <(find "$dir" -name '*.php' -not -path '*/cache/*' -print0)
+          done
+          if [ "$failed" = "1" ]; then
+            echo "Some PHP files have errors (listed above). The server would crash when it uses them."
+          else
+            echo "All PHP files are free of errors."
+          fi
+          exit "$failed"
+
+      - name: Run automatic tests
+        if: inputs.run-tests
+        run: |
+          if [ ! -f .env ]; then
+            if [ -f .env.example ]; then cp .env.example .env; else touch .env; fi
+          fi
+          php artisan key:generate --force
+          php artisan test

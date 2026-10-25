@@ -1,0 +1,72 @@
+# SHARED FLUTTER CHECK, used by every Flutter app in Swad-Sangam.
+#
+# Each app repo has one short file (.github/workflows/code-check.yml) that
+# points here. Improve the check once in this file and every app gets it.
+#
+# What it does, every time a developer pushes code or opens a pull request:
+#   1. Downloads the app's code and installs Flutter
+#   2. Gets packages (flutter pub get)
+#   3. Looks for real code errors in the app (warnings and hints are allowed)
+#   4. Optional, switched on per app: runs the automatic tests,
+#      and builds the web version (only for apps published to the web)
+#
+# Result: a green tick or red cross on every commit and pull request.
+
+name: Shared Flutter check
+
+on:
+  workflow_call:
+    inputs:
+      build-web:
+        description: "Also build the web version. Only for apps published to the web."
+        type: boolean
+        default: false
+      run-tests:
+        description: "Also run the app's automatic tests. Only once the tests are kept up to date."
+        type: boolean
+        default: false
+      flutter-version:
+        description: "Exact Flutter version, for example 3.38.1. Empty means the latest stable version."
+        type: string
+        default: ""
+
+jobs:
+  check:
+    name: Analyze and build
+    runs-on: ubuntu-latest # Linux is the cheapest option: free minutes count 1x
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - name: Download the code
+        uses: actions/checkout@v6
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ inputs.flutter-version }}
+          cache: true
+
+      - name: Create .env from the example (if the app has one)
+        run: |
+          if [ -f .env.example ] && [ ! -f .env ]; then
+            cp .env.example .env
+          fi
+
+      - name: Get packages
+        run: flutter pub get
+
+      # Only the app's own code (lib). Old or broken test files don't
+      # turn this red; they are checked by the tests step when it's on.
+      - name: Check the app for code errors
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib
+
+      - name: Run automatic tests
+        if: inputs.run-tests
+        run: flutter test
+
+      - name: Build web version
+        if: inputs.build-web
+        run: flutter build web --release
