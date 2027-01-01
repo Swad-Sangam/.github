@@ -126,19 +126,22 @@ FIREBASE = re.compile(r"authDomain|messagingSenderId|firebaseapp\.com|mobilesdk_
 def passwords(commits, older, head):
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "found.json")
-        r = run(os.environ.get("GITLEAKS", "gitleaks"), "git", ".", f"--log-opts={commits}", "--redact",
-                "--no-banner", "--log-level=error", "--exit-code=0", "--report-format=json", f"--report-path={out}")
+        r = run(os.environ.get("GITLEAKS", "gitleaks"), "git", ".", f"--log-opts={commits}", "--no-banner",
+                "--log-level=error", "--exit-code=0", "--report-format=json", f"--report-path={out}")
         if r.returncode or not os.path.exists(out):
             sys.exit(f"The password scan could not run: {r.stderr.strip()[-500:]}")
         found = json.load(open(out, encoding="utf-8")) or []
-    bad = {}
-    for x in found:
+    bad, gone = {}, set()
+    for x in found:  # x["Secret"] is the real value: never print it
         path, rule = x["File"], x["RuleID"]
         if rule == "gcp-api-key" and FIREBASE.search(git("show", f"{x['Commit']}:{path}")):
             continue
         if rule == "generic-api-key" and (TESTS.search(path) or NOT_OURS.search(path)):
             continue
-        bad.setdefault((path, x["StartLine"]), (rule, x["Commit"]))
+        if x["Secret"] in git("show", f"{head}:{path}"):
+            bad.setdefault((path, x["StartLine"]), (rule, x["Commit"]))
+        else:
+            gone.add(path)
     for path in changed(older, head, "A"):
         file = path.rsplit("/", 1)[-1]
         if re.search(r"\.(jks|keystore|p12|pfx)$", file) or file == "key.properties":
@@ -150,10 +153,12 @@ def passwords(commits, older, head):
     for (path, line), (rule, commit) in sorted(bad.items()):
         mark("error", path, line,
              f"A password or key is saved in the code ({rule}, commit {commit[:7]}). 1) Change that key now, "
-             "because it stays in the history. 2) Keep the new one out of the code: server settings or GitHub "
-             "Secrets. Not a real password? Put gitleaks:allow in a comment at the end of that line.")
+             "because it stays in the history. 2) Take it out of the code and keep the new one in the server "
+             "settings or GitHub Secrets. Not a real password? Put gitleaks:allow in a comment on that line.")
     if bad:
         note(STOP, "Passwords and keys", f"{len(bad)} found in {names(p for p, _ in bad)}")
+    elif gone:
+        note(WARN, "Passwords and keys", f"removed again from {names(gone)}, but still in the history. Change that key")
     else:
         note(OK, "Passwords and keys", "none in the new code")
 
