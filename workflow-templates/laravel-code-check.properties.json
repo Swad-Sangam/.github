@@ -1,7 +1,0 @@
-{
-  "name": "Swad Sangam: Laravel code check",
-  "description": "Checks every pull request and push for PHP errors, using the shared Swad Sangam Laravel check.",
-  "iconName": "octicon check-circle",
-  "categories": ["PHP", "Laravel"],
-  "filePatterns": ["^composer\\.json$", "^artisan$"]
-}

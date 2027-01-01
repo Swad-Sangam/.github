@@ -1,0 +1,157 @@
+# THE CODE CHECK, the same for every project in Swad-Sangam.
+#
+# Each project has one short file (.github/workflows/code-check.yml) that
+# points here. Improve the check once in this repo and every project gets it.
+#
+# What it does:
+#   1. Passwords and keys saved in the code        every push
+#   2. Firebase data left open to everyone         every push
+#   3. Broken files and half finished merges       every push
+#   4. Website and server code: install, test, build   every push
+#   5. Flutter app: errors, tests, web version     every pull request
+#
+# It works out by itself what kind of project it is, so there is nothing to
+# set up. Everything used here is free. It can only read the code, and it has
+# no passwords.
+
+name: Shared code check
+
+on:
+  workflow_call:
+    inputs:
+      flutter-version:
+        description: "Exact Flutter version, for example 3.38.1. Empty means the latest stable one."
+        type: string
+        default: ""
+      php-version:
+        description: "PHP version of the server."
+        type: string
+        default: "8.4"
+      check-version:
+        description: "Only for trying out a change to the check itself: a branch of this repo."
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # "Code check / Result" is the name the merge rule waits for. Don't rename it.
+    name: ${{ github.event_name == 'push' && 'Push' || 'Result' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CHECK: python3 .shared-check/check/check.py
+      MAIN_BRANCH: ${{ github.event.repository.default_branch }}
+
+    steps:
+      - name: Download the project
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download the shared check
+        uses: actions/checkout@v6
+        with:
+          repository: Swad-Sangam/.github
+          ref: ${{ inputs.check-version }}
+          path: .shared-check
+          persist-credentials: false
+
+      - name: Look at the project
+        id: look
+        run: $CHECK look | tee -a "$GITHUB_OUTPUT"
+
+      # ---------- every project ----------
+      - name: Passwords, open databases, broken files
+        id: safety
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/gitleaks.tgz" \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          GITLEAKS="$RUNNER_TEMP/gitleaks" $CHECK safety
+
+      # ---------- websites and Firebase server code ----------
+      - name: Website and server code
+        id: node
+        if: steps.look.outputs.node != ''
+        continue-on-error: true
+        env:
+          NODE_DIRS: ${{ steps.look.outputs.node }}
+        run: $CHECK node
+
+      # ---------- Flutter apps ----------
+      - name: Install Flutter
+        if: steps.look.outputs.flutter == 'true'
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: ${{ inputs.flutter-version }}
+          cache: true
+
+      - name: Get the app's packages
+        id: flutter-setup
+        if: steps.look.outputs.flutter == 'true'
+        continue-on-error: true
+        run: |
+          if [ -f .env.example ] && [ ! -f .env ]; then cp .env.example .env; fi
+          flutter pub get
+
+      - name: App code
+        id: flutter-analyze
+        if: steps.flutter-setup.outcome == 'success'
+        continue-on-error: true
+        run: |
+          flutter analyze --no-fatal-infos --no-fatal-warnings lib > analyze.txt 2>&1 && code=0 || code=$?
+          cat analyze.txt
+          if [ "$code" != 0 ]; then $CHECK flutter; fi
+          exit "$code"
+
+      - name: App tests
+        id: flutter-tests
+        if: steps.flutter-analyze.outcome == 'success' && steps.look.outputs.flutter-tests == 'true'
+        continue-on-error: true
+        run: flutter test
+
+      - name: Web version
+        id: flutter-web
+        if: steps.flutter-analyze.outcome == 'success' && steps.look.outputs.flutter-web == 'true'
+        continue-on-error: true
+        run: flutter build web --release
+
+      # ---------- Laravel backends ----------
+      - name: Install PHP
+        if: steps.look.outputs.laravel == 'true'
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: ${{ inputs.php-version }}
+          extensions: mbstring, intl, gd, zip, bcmath, sodium, fileinfo, curl, dom, xml, pdo_mysql, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+
+      - name: Install packages and start Laravel once
+        id: laravel-setup
+        if: steps.look.outputs.laravel == 'true'
+        continue-on-error: true
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Server code
+        id: laravel-php
+        if: steps.laravel-setup.outcome == 'success'
+        continue-on-error: true
+        run: $CHECK php
+
+      # ---------- the answer ----------
+      - name: Result
+        if: ${{ !cancelled() }}
+        env:
+          STEPS: ${{ toJSON(steps) }}
+          FLUTTER_LATER: ${{ steps.look.outputs.flutter-later }}
+        run: $CHECK result

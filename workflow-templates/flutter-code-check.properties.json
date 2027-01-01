@@ -1,7 +1,0 @@
-{
-  "name": "Swad Sangam: Flutter code check",
-  "description": "Checks every pull request and push for code errors, using the shared Swad Sangam Flutter check.",
-  "iconName": "octicon check-circle",
-  "categories": ["Dart", "Flutter"],
-  "filePatterns": ["^pubspec\\.yaml$"]
-}

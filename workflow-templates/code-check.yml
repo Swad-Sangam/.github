@@ -1,0 +1,22 @@
+# Automatic code check. This file is the same in every Swad-Sangam project.
+# The check itself lives in Swad-Sangam/.github, so there is nothing to change here.
+name: Code check
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch: # adds a "Run workflow" button in the Actions tab
+
+# A new push stops the older, unfinished check. Saves free minutes.
+concurrency:
+  group: code-check-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Code check
+    uses: Swad-Sangam/.github/.github/workflows/check.yml@main
