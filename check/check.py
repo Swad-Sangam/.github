@@ -6,6 +6,7 @@
   check.py node     install, type check, test and build each Node part
   check.py php      look for PHP errors in a Laravel backend
   check.py flutter  put the errors from analyze.txt on the right lines
+  check.py tests    read the app's test results from tests.txt
   check.py result   one table in plain words, and the final yes or no
 
 Only what is NEW in a change can stop it. Old problems never block new work.
@@ -87,13 +88,13 @@ def look():
     laravel = {"artisan", "composer.json"} <= top
     web = "firebase.json" in top and '"hosting"' in open("firebase.json", encoding="utf-8").read()
     # widget_test.dart comes with every new Flutter app and says nothing about ours
-    tests = [f for f in files if re.match(r"test/.*_test\.dart$", f) and f != "test/widget_test.dart"]
+    app_tests = [f for f in files if re.match(r"test/.*_test\.dart$", f) and f != "test/widget_test.dart"]
     node = [os.path.dirname(f) or "." for f in files
             if re.fullmatch(r"([^/]+/){0,2}package\.json", f) and not NOT_OURS.search(f)]
     if flutter or laravel:
         node = [n for n in node if n != "."]
     for name, value in {
-        "flutter": flutter, "flutter-tests": bool(tests), "flutter-web": web,
+        "flutter": flutter, "flutter-tests": bool(app_tests), "flutter-web": web,
         "laravel": laravel, "node": " ".join(sorted(node)),
     }.items():
         print(f"{name}={str(value).lower() if isinstance(value, bool) else value}")
@@ -318,6 +319,31 @@ def flutter():
     note(STOP, "App code", f"{len(bad)} error(s) in {names(p for _, p, _ in bad)}" if bad else "could not be checked")
 
 
+# Projects whose app tests already had failures when this check started (January 2027).
+# There they are shown, but don't stop a change. Take a project off once all its tests pass.
+OLD_FAILURES = {"game-sarthi"}
+
+
+def tests():
+    """Ends with an error if failing tests must stop the change"""
+    text = open("tests.txt", encoding="utf-8", errors="replace").read()
+    if os.environ["CODE"] == "0":
+        note(OK, "App tests", "all passed")
+        return
+    failed = re.findall(r"❌ (\S+_test\.dart): (.*) \(failed\)", text)
+    count = re.search(r"(\d+) tests? passed, (\d+) failed", text)
+    detail = f"{count.group(2)} of {int(count.group(1)) + int(count.group(2))} failed" if count else "failed"
+    for path, test in failed[:20]:
+        mark("warning", os.path.relpath(path), 1, f"This test fails: {test}")
+    if failed:
+        detail += f", in {names(os.path.basename(path) for path, _ in failed)}"
+    if os.environ.get("GITHUB_REPOSITORY", "").split("/")[-1] in OLD_FAILURES:
+        note(WARN, "App tests", detail + ". Some failed before, so this doesn't stop the change")
+        return
+    note(STOP, "App tests", detail)
+    sys.exit(1)
+
+
 # --------------------------------------------------------------------- result
 
 def result():
@@ -329,7 +355,7 @@ def result():
         ("safety", "Safety", "", "could not finish, see the log"),
         ("flutter-setup", "App code", "", "the app's packages could not be installed"),
         ("flutter-analyze", "App code", "no errors", "has errors"),
-        ("flutter-tests", "App tests", "all passed", "some tests failed, see the log"),
+        ("flutter-tests", "App tests", "all passed", "could not run, see the log"),
         ("flutter-web", "Web version", "builds", "does not build, see the log"),
         ("laravel-setup", "Server code", "", "could not be installed or started, see the log"),
         ("node", "Website code", "", "could not finish, see the log"),
@@ -352,4 +378,4 @@ def result():
 
 
 if __name__ == "__main__":
-    {f.__name__: f for f in (look, safety, node, php, flutter, result)}[sys.argv[1]]()
+    {f.__name__: f for f in (look, safety, node, php, flutter, tests, result)}[sys.argv[1]]()

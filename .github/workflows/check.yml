@@ -120,7 +120,10 @@ jobs:
         id: flutter-tests
         if: steps.flutter-analyze.outcome == 'success' && steps.look.outputs.flutter-tests == 'true'
         continue-on-error: true
-        run: flutter test
+        run: |
+          flutter test > tests.txt 2>&1 && code=0 || code=$?
+          cat tests.txt
+          CODE="$code" $CHECK tests
 
       - name: Web version
         id: flutter-web
