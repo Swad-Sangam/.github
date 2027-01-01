@@ -205,26 +205,40 @@ def open_database(older, head):
         note(OK, "Database lock", "nothing new is open to everyone")
 
 
+def js_error(path):
+    r = run("node", "--check", path)
+    if r.returncode:
+        with tempfile.TemporaryDirectory() as tmp:  # browser modules are fine too
+            module = shutil.copy(path, os.path.join(tmp, "module.mjs"))
+            if run("node", "--check", module).returncode == 0:
+                return None
+        line, error = re.search(r":(\d+)\n", r.stderr), re.search(r"^\w*Error:.*$", r.stderr, re.M)
+        return line and line.group(1), error.group(0) if error else "JavaScript error"
+    return None
+
+
+def json_error(path):
+    try:
+        json.loads(open(path, encoding="utf-8-sig").read() or "null")
+    except ValueError as e:
+        return getattr(e, "lineno", 1), f"JSON error: {e}"
+    return None
+
+
 def broken_files(older, head):
     """Files a computer can't read, and half finished merges"""
     bad = []
     for path in changed(older, head):
         if NOT_OURS.search(path) or not os.path.isfile(path):
             continue
-        line, why = 1, ""
+        error = None
         if re.search(r"\.[mc]?js$", path):
-            r = run("node", "--check", path)
-            if r.returncode:
-                at, error = re.search(r":(\d+)\n", r.stderr), re.search(r"^\w*Error:.*$", r.stderr, re.M)
-                line, why = at and at.group(1), error.group(0) if error else "JavaScript error"
-        elif path.endswith(".json") and not re.search(r"(^|/)(\.vscode/.*|[tj]sconfig[^/]*|devcontainer)\.?json$", path):
-            try:
-                json.loads(open(path, encoding="utf-8-sig").read() or "null")
-            except ValueError as e:
-                line, why = getattr(e, "lineno", 1), f"JSON error: {e}"
-        if why:
+            error = js_error(path)
+        elif path.endswith(".json") and not re.search(r"(^|/)(\.vscode/|[tj]sconfig|devcontainer)", path):
+            error = json_error(path)
+        if error:
             bad.append(path)
-            mark("error", path, line, why)
+            mark("error", path, *error)
     for path, n, row in new_lines(older, head):
         if re.match(r"(<{7}|>{7}) \S", row) and not path.endswith(".md"):
             bad.append(path)
