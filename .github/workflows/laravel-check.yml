@@ -5,7 +5,7 @@ name: Shared Laravel check (old name)
 on:
   workflow_call:
     inputs:
-      php-version: { type: string, default: "8.4" }
+      php-version: { type: string, default: "" }
       run-tests: { type: boolean, default: false }
 
 permissions:

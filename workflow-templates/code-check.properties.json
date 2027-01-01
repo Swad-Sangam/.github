@@ -1,6 +1,0 @@
-{
-  "name": "Swad Sangam: code check",
-  "description": "Checks every push and pull request for passwords, open databases, errors and failing tests. Works for every kind of project.",
-  "iconName": "octicon check-circle",
-  "categories": ["Automation"]
-}

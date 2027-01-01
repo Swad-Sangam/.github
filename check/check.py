@@ -17,13 +17,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.parse
+import urllib.request
 
-OK, WARN, STOP, LATER = "✅", "⚠️", "❌", "⏭️"
+OK, WARN, STOP = "✅", "⚠️", "❌"
 NOTES = os.path.join(os.environ.get("RUNNER_TEMP", tempfile.gettempdir()), "check-notes.jsonl")
 EMPTY = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's name for "no files at all"
 MAIN = os.environ.get("MAIN_BRANCH", "main")
 EVENT = os.environ.get("GITHUB_EVENT_NAME", "")
-LIVE = {MAIN, "dev_production"}  # branches that get the full check on every push
 
 
 def run(*cmd, **more):
@@ -60,12 +61,30 @@ def names(paths, most=4):
 NOT_OURS = re.compile(r"(^|/)(node_modules|vendor|third_party|Pods|build|dist)/|\.min\.js$")
 
 
+def rule_runs_it():
+    """Older projects still start this check themselves as well. Once the organisation's
+    rule runs it on every pull request, that second copy has nothing to do."""
+    ours = os.environ.get("GITHUB_WORKFLOW_REF", "").startswith("Swad-Sangam/.github/")
+    if EVENT != "pull_request" or ours:
+        return False
+    try:
+        ask = urllib.request.Request(
+            f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}"
+            f"/rules/branches/{urllib.parse.quote(os.environ['GITHUB_BASE_REF'], safe='')}",
+            headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}"})
+        return any(rule["type"] == "workflows" for rule in json.load(urllib.request.urlopen(ask, timeout=20)))
+    except (KeyError, OSError, ValueError):
+        return False
+
+
 def look():
+    if rule_runs_it():
+        print("skip=true")
+        return
     files = git("ls-files", "-z").split("\0")
     top = {f for f in files if "/" not in f}
     flutter = "pubspec.yaml" in top
     laravel = {"artisan", "composer.json"} <= top
-    full = EVENT != "push" or os.environ.get("GITHUB_REF_NAME") in LIVE
     web = "firebase.json" in top and '"hosting"' in open("firebase.json", encoding="utf-8").read()
     # widget_test.dart comes with every new Flutter app and says nothing about ours
     tests = [f for f in files if re.match(r"test/.*_test\.dart$", f) and f != "test/widget_test.dart"]
@@ -74,8 +93,7 @@ def look():
     if flutter or laravel:
         node = [n for n in node if n != "."]
     for name, value in {
-        "flutter": flutter and full, "flutter-later": flutter and not full,
-        "flutter-tests": bool(tests), "flutter-web": web,
+        "flutter": flutter, "flutter-tests": bool(tests), "flutter-web": web,
         "laravel": laravel, "node": " ".join(sorted(node)),
     }.items():
         print(f"{name}={str(value).lower() if isinstance(value, bool) else value}")
@@ -306,8 +324,6 @@ def result():
         if what not in said and outcome != "skipped" and (good or outcome != "success"):
             rows.append([OK, what, good] if outcome == "success" else [STOP, what, bad])
             said.add(what)
-    if os.environ.get("FLUTTER_LATER") == "true":
-        rows.append([LATER, "App code", "checked when the pull request is open (saves free minutes)"])
     bad = any(r[0] == STOP for r in rows) or any(o in ("failure", "cancelled") for o in steps.values())
     table = [f"## {STOP} Not ready yet" if bad else f"## {OK} Code check passed", "", "| | What | Result |", "|---|---|---|"]
     table += [f"| {icon} | {what} | {detail.replace('|', '/')} |" for icon, what, detail in rows]

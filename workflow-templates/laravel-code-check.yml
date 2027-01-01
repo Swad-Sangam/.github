@@ -1,0 +1,26 @@
+# Automatic code check for this Laravel (PHP) backend.
+# Runs on every pull request and every push to the main branch.
+#
+# The real check lives in the Swad-Sangam/.github repo, so it can be
+# improved in one place for every repo. Only change the setting below.
+name: Code check
+
+on:
+  pull_request:
+  push:
+    branches: [$default-branch]
+  workflow_dispatch: # adds a "Run workflow" button in the Actions tab
+
+# A new push cancels the older, unfinished check. Saves free minutes.
+concurrency:
+  group: code-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  laravel:
+    uses: Swad-Sangam/.github/.github/workflows/laravel-check.yml@main
+    with:
+      run-tests: false # true once the tests are kept up to date

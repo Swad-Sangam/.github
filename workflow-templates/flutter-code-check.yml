@@ -1,0 +1,27 @@
+# Automatic code check for this Flutter app.
+# Runs on every pull request and every push to the main branch.
+#
+# The real check lives in the Swad-Sangam/.github repo, so it can be
+# improved in one place for every app. Only change the two settings below.
+name: Code check
+
+on:
+  pull_request:
+  push:
+    branches: [$default-branch]
+  workflow_dispatch: # adds a "Run workflow" button in the Actions tab
+
+# A new push cancels the older, unfinished check. Saves free minutes.
+concurrency:
+  group: code-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  flutter:
+    uses: Swad-Sangam/.github/.github/workflows/flutter-check.yml@main
+    with:
+      build-web: false # true only if this app is published to the web
+      run-tests: false # true once the app's tests are kept up to date
